@@ -4,18 +4,18 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="AppCliTools.CliMenu" Version="1.0.9838.31754" />
-    <PackageVersion Include="AppCliTools.CliParameters" Version="1.0.9838.31754" />
-    <PackageVersion Include="AppCliTools.CliParametersApiClientsEdit" Version="1.0.9838.31754" />
-    <PackageVersion Include="AppCliTools.CliTools" Version="1.0.9838.31754" />
+    <PackageVersion Include="AppCliTools.CliMenu" Version="1.0.9839.34064" />
+    <PackageVersion Include="AppCliTools.CliParameters" Version="1.0.9839.34064" />
+    <PackageVersion Include="AppCliTools.CliParametersApiClientsEdit" Version="1.0.9839.34064" />
+    <PackageVersion Include="AppCliTools.CliTools" Version="1.0.9839.34064" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
-    <PackageVersion Include="ParametersManagement.LibApiClientParameters" Version="1.0.9832.25885" />
-    <PackageVersion Include="ParametersManagement.LibParameters" Version="1.0.9832.25885" />
+    <PackageVersion Include="ParametersManagement.LibApiClientParameters" Version="1.0.9839.33945" />
+    <PackageVersion Include="ParametersManagement.LibParameters" Version="1.0.9839.33945" />
     <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" />
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />
-    <PackageVersion Include="SystemTools.SerilogStuff" Version="1.0.9832.25741" />
-    <PackageVersion Include="SystemTools.SystemToolsShared" Version="1.0.9832.25741" />
-    <PackageVersion Include="UsbCopyServiceShared.Contracts" Version="0.0.9811.42493" />
+    <PackageVersion Include="SystemTools.SerilogStuff" Version="1.0.9839.31113" />
+    <PackageVersion Include="SystemTools.SystemToolsShared" Version="1.0.9839.31113" />
+    <PackageVersion Include="UsbCopyServiceShared.Contracts" Version="0.0.9839.33974" />
   </ItemGroup>
 </Project>
