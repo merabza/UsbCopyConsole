@@ -35,5 +35,6 @@
   <Folder Name="/UsbCopyServiceShared/">
     <Project Path="../UsbCopyServiceShared/UsbCopyServiceShared.Contracts/UsbCopyServiceShared.Contracts.csproj" />
   </Folder>
+  <Project Path="UsbCopyConsole.Tests/UsbCopyConsole.Tests.csproj" />
   <Project Path="UsbCopyConsole/UsbCopyConsole.csproj" />
 </Solution>

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
@@ -30,17 +31,16 @@ public sealed class PackageReceiver
     //რამდენი reconnect-ციკლის შემდეგ ჩაითვალოს ერთი და იმავე პაკეტის ჩავარდნა სისტემურად (ack=false)
     private const int MaxPackageFailureCycles = 3;
 
-    //გაჩერებული ჩამოტვირთვის ამოცნობის ვადა
-    private const int DownloadIdleTimeoutSeconds = 60;
-
-    private static readonly int[] RetryDelaysSeconds = [5, 10, 20, 30];
-
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger _logger;
 
     //ჩავარდნების მთვლელი პაკეტის ინდექსის მიხედვით (PackageId ყოველ ხელახლა შეთავაზებაზე იცვლება)
     private readonly Dictionary<int, int> _packageIndexFailures = [];
     private readonly UsbCopyReceiverParameters _receiverParameters;
+
+    //არქივების zip-ები ლოკალურ დროებით საქაღალდეში ჩამოდის და არა დანიშნულების (USB) დისკზე: იქ ისინი ზედმეტად
+    //ჩაიწერებოდა და განარქივებისას ისევ წაიკითხებოდა
+    private readonly string _zipStagingDir;
 
     private volatile bool _watcherStopRequested;
 
@@ -51,6 +51,29 @@ public sealed class PackageReceiver
         _logger = logger;
         _receiverParameters = receiverParameters;
         _httpClientFactory = httpClientFactory;
+        _zipStagingDir = GetZipStagingDir(receiverParameters.DestinationFolder);
+    }
+
+    //გაჩერებული ჩამოტვირთვის ამოცნობის ვადა წამებში (ტესტები მას ამოკლებენ)
+    internal int DownloadIdleTimeoutSeconds { get; init; } = 60;
+
+    //ხელახალი დაკავშირების დაყოვნებები წამებში (ტესტები მათ ამოკლებენ)
+    internal int[] RetryDelaysSeconds { get; init; } = [5, 10, 20, 30];
+
+    //Esc-ის მეთვალყურის კონსოლის შეყვანა (ტესტები მას ცვლიან — მათი შეყვანა ყოველთვის გადამისამართებულია)
+    internal Func<bool> IsInputRedirected { get; init; } = () => Console.IsInputRedirected;
+
+    internal Func<bool> IsKeyAvailable { get; init; } = () => Console.KeyAvailable;
+
+    internal Func<ConsoleKeyInfo> ReadKey { get; init; } = () => Console.ReadKey(true);
+
+    //თითო დანიშნულების საქაღალდეს საკუთარი დროებითი საქაღალდე აქვს: სხვა დანიშნულებაზე ერთდროულად გაშვებული მიმღები
+    //მას არ ეხება, იმავე დანიშნულების მომდევნო გაშვება კი შეწყვეტილი გაშვების ნარჩენ zip-ებს წაშლის
+    internal static string GetZipStagingDir(string destinationFolder)
+    {
+        byte[] pathHash =
+            SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(destinationFolder).ToUpperInvariant()));
+        return Path.Combine(Path.GetTempPath(), "UsbCopyConsole", Convert.ToHexString(pathHash, 0, 8));
     }
 
     public async Task<bool> RunAsync(CancellationToken cancellationToken = default)
@@ -59,7 +82,7 @@ public sealed class PackageReceiver
         // ReSharper disable once DisposableConstructor
         // ReSharper disable once using
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        bool watcherActive = !Console.IsInputRedirected;
+        bool watcherActive = !IsInputRedirected();
         // ReSharper disable once using
         Task escapeWatcher = watcherActive ? RunEscapeWatcher(linkedCts) : Task.CompletedTask;
         if (watcherActive)
@@ -78,6 +101,7 @@ public sealed class PackageReceiver
                 {
                     case EAttemptOutcome.Completed:
                         CleanupAllTempArtifacts();
+                        CleanupZipStaging();
                         return true;
                     case EAttemptOutcome.Fatal:
                         //job.json და *.usbtmp რჩება — ხელახლა გაშვება იმავე ადგილიდან გააგრძელებს
@@ -135,9 +159,9 @@ public sealed class PackageReceiver
             {
                 try
                 {
-                    while (Console.KeyAvailable)
+                    while (IsKeyAvailable())
                     {
-                        ConsoleKeyInfo keyInfo = Console.ReadKey(true);
+                        ConsoleKeyInfo keyInfo = ReadKey();
                         if (keyInfo.Key != ConsoleKey.Escape)
                         {
                             continue;
@@ -176,7 +200,7 @@ public sealed class PackageReceiver
             {
                 await hubConnection.StartAsync(cancellationToken);
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(e, "Cannot connect to service");
                 Console.WriteLine($"Cannot connect to service: {e.Message}");
@@ -230,7 +254,7 @@ public sealed class PackageReceiver
             _logger.LogWarning(e, "ResumeJob rejected by service, falling back to a new job");
             return (null, null);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(e, "ResumeJob transport failure");
             return (null, EAttemptOutcome.Retry);
@@ -281,7 +305,7 @@ public sealed class PackageReceiver
             StShared.WriteErrorLine($"StartJob failed on service side: {e.Message}", true, _logger, false);
             return (null, EAttemptOutcome.Fatal);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(e, "StartJob transport failure");
             return (null, EAttemptOutcome.Retry);
@@ -448,14 +472,12 @@ public sealed class PackageReceiver
         };
     }
 
-    //პატარა ფაილების არქივი: ჩამოტვირთვა staging საქაღალდეში, შემოწმება, განარქივება დანიშნულების ძირში
+    //პატარა ფაილების არქივი: ჩამოტვირთვა ლოკალურ დროებით საქაღალდეში, შემოწმება, განარქივება დანიშნულების ძირში
     private async Task RestoreArchive(PackageManifest manifest, CancellationToken cancellationToken)
     {
-        string stagingDir = Path.Combine(_receiverParameters.DestinationFolder,
-            UsbCopyReceiverParameters.StagingFolderName);
-        Directory.CreateDirectory(stagingDir);
+        Directory.CreateDirectory(_zipStagingDir);
 
-        string zipPath = Path.Combine(stagingDir, manifest.PackageId + ".zip");
+        string zipPath = Path.Combine(_zipStagingDir, manifest.PackageId + ".zip");
 
         // ReSharper disable once using
         // ReSharper disable once DisposableConstructor
@@ -592,9 +614,15 @@ public sealed class PackageReceiver
         string relativePath = manifest.RelativePath.Replace('/', Path.DirectorySeparatorChar);
         string targetPath = Path.GetFullPath(Path.Combine(_receiverParameters.DestinationFolder, relativePath));
 
-        //დაცვა: ფაილი დანიშნულების საქაღალდის გარეთ არ უნდა აღმოჩნდეს
-        if (!targetPath.StartsWith(Path.GetFullPath(_receiverParameters.DestinationFolder),
-                StringComparison.OrdinalIgnoreCase))
+        //დაცვა: ფაილი დანიშნულების საქაღალდის გარეთ არ უნდა აღმოჩნდეს. ძირს ბოლოში გამყოფი ემატება, რომ იმავე სახელით
+        //დაწყებული მეზობელი საქაღალდე (მაგალითად Backup-ის გვერდით Backup2) შიგნით არ ჩაითვალოს; დისკის ძირს (E:\) ის უკვე აქვს
+        string destinationRoot = Path.GetFullPath(_receiverParameters.DestinationFolder);
+        if (!Path.EndsInDirectorySeparator(destinationRoot))
+        {
+            destinationRoot += Path.DirectorySeparatorChar;
+        }
+
+        if (!targetPath.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase))
         {
             throw new UsbCopyReceiverException($"Invalid relative path {manifest.RelativePath}");
         }
@@ -728,7 +756,9 @@ public sealed class PackageReceiver
         }
     }
 
-    //დასტურის გაგზავნა; ტრანსპორტის შეცდომა false-ს აბრუნებს, რომ ცდა reconnect-ით განმეორდეს
+    //დასტურის გაგზავნა; ტრანსპორტის შეცდომა false-ს აბრუნებს, რომ ცდა reconnect-ით განმეორდეს.
+    //კავშირის გაწყვეტისას SignalR მიმდინარე გამოძახებას OperationCanceledException-ით ასრულებს — ესეც ტრანსპორტის
+    //შეცდომაა; ზემოთ მხოლოდ ჩვენივე გაუქმება (Esc) მიდის
     private async Task<bool> SendAck(HubConnection hubConnection, string jobId, string packageId, bool ok,
         string? error, CancellationToken cancellationToken)
     {
@@ -738,7 +768,7 @@ public sealed class PackageReceiver
                 cancellationToken);
             return true;
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(e, "Cannot send ack for package {PackageId}", packageId);
             return false;
@@ -780,21 +810,15 @@ public sealed class PackageReceiver
             : "?apikey=" + Uri.EscapeDataString(_receiverParameters.ApiKey);
     }
 
-    //ცდის ბოლოს: staging-ში დარჩენილი ნახევრად ჩამოტვირთული zip-ები ნაგავია, job.json და *.usbtmp კი პროგრესია და რჩება
+    //ცდის ბოლოს: დროებით საქაღალდეში დარჩენილი ნახევრად ჩამოტვირთული zip-ები ნაგავია
+    //(job.json და *.usbtmp დანიშნულების საქაღალდეშია — ისინი პროგრესია და რჩება)
     private void CleanupZipStaging()
     {
         try
         {
-            string stagingDir = Path.Combine(_receiverParameters.DestinationFolder,
-                UsbCopyReceiverParameters.StagingFolderName);
-            if (!Directory.Exists(stagingDir))
+            if (Directory.Exists(_zipStagingDir))
             {
-                return;
-            }
-
-            foreach (string zipFile in Directory.EnumerateFiles(stagingDir, "*.zip"))
-            {
-                File.Delete(zipFile);
+                Directory.Delete(_zipStagingDir, true);
             }
         }
         catch (Exception e)

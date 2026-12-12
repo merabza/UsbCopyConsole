@@ -22,7 +22,7 @@ public sealed class UsbCopyReceiverParameters : IParameters
 
     //არაინტერაქტიული კონსტრუქტორი (მათ შორის ავტომატური ტესტებისთვის)
     // ReSharper disable once ConvertToPrimaryConstructor
-    private UsbCopyReceiverParameters(string serverAddress, string? apiKey, string remoteProjectName,
+    internal UsbCopyReceiverParameters(string serverAddress, string? apiKey, string remoteProjectName,
         string destinationFolder)
     {
         ServerAddress = serverAddress;

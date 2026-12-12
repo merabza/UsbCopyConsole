@@ -19,4 +19,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="UsbCopyConsole.Tests" />
+  </ItemGroup>
+
 </Project>
